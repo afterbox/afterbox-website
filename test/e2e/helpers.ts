@@ -150,18 +150,40 @@ function tinkCredentials() {
   return { username, password };
 }
 
-/** From the bank picker: Tink Demo Bank (the redirect one), Tink Link consent, the demo bank login, Authorize. */
+/** In demo mode (`demo: true` on GET /v1/me) the picker offers only this bank. Tink's casing of it varies. */
+const DEMO_MODE_BANK = /^Tink Demo Bank \(extendable session\)$/i;
+/** Outside demo mode: Tink's redirect Demo Bank, the one whose login has the "Lifelike transactions" user. */
+const LIFELIKE_BANK = { name: "Tink Demo Bank", id: "uk-demobank-open-banking-redirect" };
+
+/**
+ * The picker button for the bank the test connects, by its exact name. Outside demo mode Tink's sandbox gives
+ * several providers that same name, so the one wanted is found by its provider id in the list the picker shows.
+ */
+async function demoBankButton(page: Page) {
+  const me = await apiFromPage<{ demo?: boolean }>(page, "/v1/me");
+  if (me.body?.demo) return page.getByRole("button", { name: DEMO_MODE_BANK });
+
+  const { body } = await apiFromPage<{ providers: { id: string; name: string }[] }>(page, "/v1/banks/providers");
+  const sameName = (body?.providers ?? []).filter((provider) => provider.name === LIFELIKE_BANK.name);
+  const index = sameName.findIndex((provider) => provider.id === LIFELIKE_BANK.id);
+  if (index < 0) throw new Error(`The bank list has no ${LIFELIKE_BANK.id} named "${LIFELIKE_BANK.name}"`);
+  const buttons = page.getByRole("button", { name: LIFELIKE_BANK.name, exact: true });
+  await expect(buttons).toHaveCount(sameName.length);
+  return buttons.nth(index);
+}
+
+/** From the bank picker: the demo bank (see demoBankButton), Tink Link consent, the demo bank login, Authorize. */
 export async function connectDemoBank(page: Page) {
   const { username, password } = tinkCredentials();
   // Tink's provider list can take a while when the API's cache is cold.
   await expect(page.getByPlaceholder("Search banks")).toBeVisible({ timeout: 90_000 });
   await page.getByPlaceholder("Search banks").fill("Tink Demo Bank");
-  // Tink's sandbox lists several "Tink Demo Bank" providers; the second is the redirect flow with a login.
-  await page.getByRole("button", { name: "Tink Demo Bank", exact: true }).nth(1).click();
+  await (await demoBankButton(page)).click();
   await expect(page.getByRole("heading", { name: /Opening Tink Demo Bank/ })).toBeVisible();
   await page.waitForURL(/link\.tink\.com/, { timeout: 45_000 });
   await page.getByRole("button", { name: "Accept" }).click();
-  await page.getByRole("link", { name: /Open Tink Demo Bank/i }).click();
+  // Tink's label for the bank's login: "Open Tink Demo Bank", or "Open bank log in" for the extendable session one.
+  await page.getByRole("link", { name: /^Open (Tink Demo Bank|bank log in)/i }).click();
   await page.locator("#username").fill(username);
   await page.locator("#password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();

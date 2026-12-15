@@ -321,7 +321,7 @@ describe("banks", () => {
     expect(takeTinkReturn()).toEqual({ kind: "connect", another: true });
   });
 
-  it("useBankCallback sends state and credentialsId only (never code)", async () => {
+  it("useBankCallback sends state and the provider's params untouched (never credentialsId)", async () => {
     let body: unknown;
     server.use(
       http.post(url("/v1/banks/callback"), async ({ request }) => {
@@ -330,8 +330,10 @@ describe("banks", () => {
       }),
     );
     const { result } = renderHook(() => useBankCallback(), { wrapper });
-    await act(() => result.current.mutateAsync({ state: "s", credentialsId: "cred" }));
-    expect(body).toEqual({ state: "s", credentialsId: "cred" });
+    const params = { credentials_id: "cred", code: "abc" };
+    const connection = await act(() => result.current.mutateAsync({ state: "s", params }));
+    expect(connection).toEqual({ connectionId: "c1" });
+    expect(body).toEqual({ state: "s", params: { credentials_id: "cred", code: "abc" } });
   });
 
   it("useDisconnectBank drops the bank from the list", async () => {
