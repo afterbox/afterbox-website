@@ -76,11 +76,14 @@ export function useLinkBank() {
   });
 }
 
-/** Back from Tink: `{state, credentialsId}` only (never `code`). */
+/**
+ * Back from the bank's provider: `{state, params}`, where `params` is every other query parameter of the callback
+ * URL, untouched. The backend's adapter for the provider that started the link reads what it needs.
+ */
 export function useBankCallback() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: { state: string; credentialsId: string }) => api.post<{ connectionId: string }>("/v1/banks/callback", body),
+    mutationFn: (body: { state: string; params: Record<string, string> }) => api.post<{ connectionId: string }>("/v1/banks/callback", body),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: bankKeys.all });
       invalidateFound(client);

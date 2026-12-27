@@ -9,9 +9,10 @@ import { isApiError } from "@/lib/api/errors";
 import { takeTinkReturn, useBankCallback } from "@/store/banks";
 
 /**
- * Tink sends people back here with `credentials_id` and our `state` (every plan), or `error=…` when they backed
- * out (no API call then). The callback sends `{state, credentialsId}` and moves on: to the reading screen, or to
- * the bank's page after a renewal.
+ * The bank's provider (Tink today) sends people back here with our `state` and its own parameters, or `error=…`
+ * when they backed out (no API call then). The callback sends `{state, params}`, with `params` every other query
+ * parameter untouched, and moves on: to the reading screen, or to the bank's page after a renewal. A redirect that
+ * lacks what the provider needs comes back as `BANK_LINK_FAILED`.
  */
 export default function CallbackScreen() {
   const params = useSearchParams();
@@ -28,16 +29,19 @@ export default function CallbackScreen() {
     const renewing = back?.kind === "renew" ? back.bankId : null;
     const another = back?.kind === "connect" && back.another;
     const state = params.get("state");
-    const credentialsId = params.get("credentials_id");
 
-    if (params.get("error") || !state || !credentialsId) {
+    if (params.get("error") || !state) {
       if (renewing) router.replace(`/home/settings/banks/${renewing}`);
       else router.replace(another ? "/connect/cancelled?another=1" : "/connect/cancelled");
       return;
     }
 
+    // Every other query parameter goes to the backend untouched: it knows what the provider sends back.
+    const forwarded: Record<string, string> = Object.fromEntries(params);
+    delete forwarded.state;
+
     callback.mutate(
-      { state, credentialsId },
+      { state, params: forwarded },
       {
         onSuccess: ({ connectionId }) => {
           if (renewing) router.replace(`/home/settings/banks/${renewing}?renewed=1`);
